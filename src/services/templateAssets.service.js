@@ -4,6 +4,19 @@ import { getOfflineMedia, putOfflineMedia } from '@/services/offline.store';
 const cache = new Map();
 const objectUrls = new Map();
 
+async function fetchWithDeadline(url, timeoutMs = 12000) {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } catch (error) {
+    if (error?.name === 'AbortError') throw new Error(`Template asset request timed out after ${timeoutMs}ms`);
+    throw error;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 function objectUrlForAsset(assetId, blob) {
   const old = objectUrls.get(assetId);
   if (old) URL.revokeObjectURL(old);
@@ -59,7 +72,10 @@ export async function resolveAssetUrl(assetId) {
     // the browser connection pool and make all Fabric image decodes hit their
     // 15-second timeout. loadDocument already resolves top-level layers in
     // parallel, so waiting for this single fetch does not serialize the PSD.
-    const response = await fetch(asset.url);
+    // A stale signed URL or a broken media proxy must never leave the whole
+    // Studio boot sequence waiting forever. The canvas loader handles this
+    // as one failed layer and still opens every healthy editable layer.
+    const response = await fetchWithDeadline(asset.url);
     if (!response.ok) throw new Error(`Template asset ${assetId} returned ${response.status}`);
     const blob = await response.blob();
     const url = objectUrlForAsset(assetId, blob);
