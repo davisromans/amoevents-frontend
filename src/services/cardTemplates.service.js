@@ -167,6 +167,9 @@ export async function adminCreateAiDraft(file, options = {}, { onUploadProgress 
 export const adminGetAiDraftJob = (jobId) =>
   http.get(`/admin/card-templates/ai-drafts/jobs/${jobId}`, { offlineCache: false }).then(unwrap);
 
+export const adminResumeAiDraftJob = (jobId) =>
+  http.post(`/admin/card-templates/ai-drafts/jobs/${jobId}/resume`, {}, { offlineCache: false }).then(unwrap);
+
 // AI reconstruction performs server-side vision and asset work after the
 // short upload request completes. Polling keeps the modal truthful about its
 // progress instead of opening Studio with only the temporary reference image.

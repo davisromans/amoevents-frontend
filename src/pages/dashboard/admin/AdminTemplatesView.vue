@@ -163,6 +163,11 @@
         </div>
 
         <template v-if="!aiDraft.submitting">
+          <div v-if="aiDraft.resumeJobId" class="rounded-xl border border-amber-400/30 bg-amber-400/10 p-3 text-sm text-surface-charcoal dark:text-surface-bone">
+            <p class="font-bold">Generation paused safely</p>
+            <p class="mt-1 text-xs text-surface-slate dark:text-surface-ash">{{ aiDraft.resumeAssetCount }} generated artwork asset{{ aiDraft.resumeAssetCount === 1 ? '' : 's' }} are retained. Resume continues from the saved checkpoint; it does not upload or generate them again.</p>
+            <button type="button" class="btn-secondary mt-3" @click="resumeAiDraft">Resume from checkpoint</button>
+          </div>
           <label class="block">
             <span class="field-label">Reference image *</span>
             <input ref="aiReferenceInput" type="file" accept="image/png,image/jpeg,image/webp" class="block w-full text-sm" @change="setAiReference" />
@@ -280,6 +285,8 @@ const aiDraft = reactive({
   palette: '',
   instructions: '',
   rightsConfirmed: false,
+  resumeJobId: '',
+  resumeAssetCount: 0,
   submitting: false,
   progress: 0,
   stage: 'Preparing your editable project',
@@ -367,13 +374,14 @@ function resetAiDraft() {
   if (aiDraft.previewUrl) URL.revokeObjectURL(aiDraft.previewUrl);
   Object.assign(aiDraft, {
     file: null, previewUrl: '', projectName: '', category: 'wedding', targetLongEdge: 2048,
-    palette: '', instructions: '', rightsConfirmed: false, submitting: false, progress: 0,
+    palette: '', instructions: '', rightsConfirmed: false, resumeJobId: '', resumeAssetCount: 0, submitting: false, progress: 0,
     stage: 'Preparing your editable project', detail: '',
   });
   if (aiReferenceInput.value) aiReferenceInput.value.value = '';
 }
 
 async function createAiDraft() {
+  let startedJobId = '';
   if (!aiDraft.file || !aiDraft.projectName.trim()) {
     toast.error('A reference image and project name are required.');
     return;
@@ -406,6 +414,7 @@ async function createAiDraft() {
     const templateId = template?._id || template?.id || result?.templateId || result?.draftId || result?.data?.templateId || result?.data?.draftId;
     if (!templateId) throw new Error('The generator did not return an editable template ID.');
     const jobId = result?.jobId || result?.data?.jobId;
+    startedJobId = jobId || '';
     if (jobId) {
       aiDraft.stage = 'Starting editable reconstruction';
       aiDraft.detail = 'Analyzing text, shapes, groups and artwork…';
@@ -425,11 +434,47 @@ async function createAiDraft() {
     aiDraftOpen.value = false;
     resetAiDraft();
   } catch (err) {
+    if (startedJobId) {
+      const job = await api.adminGetAiDraftJob(startedJobId).catch(() => null);
+      if (job?.resumable) {
+        aiDraft.resumeJobId = startedJobId;
+        aiDraft.resumeAssetCount = Number(job.assetCount) || 0;
+      }
+    }
     toast.error(apiErrorMessage(err));
     aiDraft.submitting = false;
     aiDraft.progress = 0;
     aiDraft.stage = 'Preparing your editable project';
     aiDraft.detail = '';
+  }
+}
+
+async function resumeAiDraft() {
+  if (!aiDraft.resumeJobId) return;
+  aiDraft.submitting = true;
+  aiDraft.progress = 45;
+  aiDraft.stage = 'Resuming saved checkpoint';
+  aiDraft.detail = `${aiDraft.resumeAssetCount} artwork asset${aiDraft.resumeAssetCount === 1 ? '' : 's'} retained; no duplicate generation.`;
+  try {
+    const jobId = aiDraft.resumeJobId;
+    const resumed = await api.adminResumeAiDraftJob(jobId);
+    await api.waitForAiDraftJob(jobId, {
+      onProgress: (job) => {
+        aiDraft.progress = Math.max(45, Math.min(99, 45 + Math.round((Number(job.progress) || 0) * 0.54)));
+        aiDraft.stage = job.stage || 'Preparing editable layers';
+        aiDraft.detail = job.assetCount ? `${job.assetCount} generated artwork asset${job.assetCount === 1 ? '' : 's'} retained.` : 'Checking the layer plan…';
+      },
+    });
+    await refresh();
+    if (!resumed.templateId) throw new Error('The resumed job did not return its template.');
+    openStudio(resumed.templateId);
+    aiDraftOpen.value = false;
+    resetAiDraft();
+  } catch (err) {
+    const job = await api.adminGetAiDraftJob(aiDraft.resumeJobId).catch(() => null);
+    aiDraft.resumeAssetCount = Number(job?.assetCount) || aiDraft.resumeAssetCount;
+    toast.error(apiErrorMessage(err));
+    aiDraft.submitting = false;
   }
 }
 
