@@ -397,13 +397,24 @@ async function createAiDraft() {
         aiDraft.progress = Math.min(45, Math.max(3, Math.round((loaded / total) * 45)));
       },
     });
-    aiDraft.progress = 92;
-    aiDraft.stage = 'Opening editable project';
-    aiDraft.detail = 'Your layers and generated assets are ready.';
     const template = result?.template || result?.data?.template || result?.draft || result?.data?.draft || result;
     const templateId = template?._id || template?.id || result?.templateId || result?.draftId || result?.data?.templateId || result?.data?.draftId;
     if (!templateId) throw new Error('The generator did not return an editable template ID.');
+    const jobId = result?.jobId || result?.data?.jobId;
+    if (jobId) {
+      aiDraft.stage = 'Starting editable reconstruction';
+      aiDraft.detail = 'Analyzing text, shapes, groups and artwork…';
+      await api.waitForAiDraftJob(jobId, {
+        onProgress: (job) => {
+          aiDraft.progress = Math.max(45, Math.min(99, 45 + Math.round((Number(job.progress) || 0) * 0.54)));
+          aiDraft.stage = job.stage || 'Preparing editable layers';
+          aiDraft.detail = job.assetCount ? `${job.assetCount} generated artwork asset${job.assetCount === 1 ? '' : 's'} ready.` : 'Checking the layer plan…';
+        },
+      });
+    }
     aiDraft.progress = 100;
+    aiDraft.stage = 'Opening editable project';
+    aiDraft.detail = 'Text, shapes, groups and generated artwork are ready.';
     await refresh();
     openStudio(templateId);
     aiDraftOpen.value = false;

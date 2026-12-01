@@ -163,3 +163,21 @@ export async function adminCreateAiDraft(file, options = {}, { onUploadProgress 
   });
   return unwrap(response);
 }
+
+export const adminGetAiDraftJob = (jobId) =>
+  http.get(`/admin/card-templates/ai-drafts/jobs/${jobId}`, { offlineCache: false }).then(unwrap);
+
+// AI reconstruction performs server-side vision and asset work after the
+// short upload request completes. Polling keeps the modal truthful about its
+// progress instead of opening Studio with only the temporary reference image.
+export async function waitForAiDraftJob(jobId, { onProgress, timeoutMs = 20 * 60 * 1000 } = {}) {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    const job = await adminGetAiDraftJob(jobId);
+    onProgress?.(job);
+    if (job.status === 'completed') return job;
+    if (job.status === 'failed') throw new Error(job.error || 'AI reconstruction failed');
+    await sleep(1500);
+  }
+  throw new Error('AI reconstruction is still running. Keep this template open and refresh later.');
+}
