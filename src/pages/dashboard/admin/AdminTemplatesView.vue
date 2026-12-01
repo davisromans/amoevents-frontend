@@ -117,6 +117,11 @@
                  @change="tpl.isActive = $event.target.checked; save(tpl)" />
           <span class="text-surface-charcoal dark:text-surface-bone">Active</span>
         </label>
+        <label class="flex items-center gap-1.5 text-xs mt-1">
+          <input type="checkbox" :checked="tpl.isPublic" class="accent-brand-gold w-3.5 h-3.5"
+                 @change="tpl.isPublic = $event.target.checked; save(tpl)" />
+          <span class="text-surface-charcoal dark:text-surface-bone">Public to tenants</span>
+        </label>
         <span v-if="tpl.sourceType === 'document'" class="chip-success !text-2xs mt-1 inline-block">Editable</span>
         <div class="flex gap-1.5 mt-2">
           <button v-if="tpl.sourceType === 'document'" class="btn-ghost !text-xs !py-1 !px-2 flex-1"
@@ -465,7 +470,7 @@ function openStudio(id) {
 
 async function save(tpl) {
   try {
-    await api.adminUpdate(tpl._id, { name: tpl.name, category: tpl.category, isActive: tpl.isActive });
+    await api.adminUpdate(tpl._id, { name: tpl.name, category: tpl.category, isActive: tpl.isActive, isPublic: tpl.isPublic });
     toast.success('Saved');
   } catch (err) { toast.error(apiErrorMessage(err)); }
 }
