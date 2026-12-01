@@ -36,7 +36,7 @@
                 <p class="text-heading truncate">{{ c.guestName || c.profileName || c.phone }}</p>
                 <span class="text-2xs text-surface-slate dark:text-surface-ash whitespace-nowrap">{{ formatDateTime(c.lastMessageAt) }}</span>
               </div>
-              <p class="text-xs text-surface-slate dark:text-surface-ash truncate mt-0.5">{{ c.lastText || ('[' + c.lastType.toLowerCase() + ']') }}</p>
+              <p class="text-xs text-surface-slate dark:text-surface-ash truncate mt-0.5">{{ inboundPreview(c.lastText, c.lastType) }}</p>
               <div class="flex items-center gap-1.5 mt-1">
                 <span class="text-2xs font-mono text-surface-slate dark:text-surface-ash">{{ c.phone }}</span>
                 <span v-if="c.eventName" class="text-2xs px-1.5 rounded bg-surface-mist dark:bg-surface-fog">{{ c.eventName }}</span>
@@ -71,8 +71,8 @@
           <div v-else class="flex-1 overflow-y-auto p-5 space-y-3">
             <div v-for="m in thread" :key="m._id" class="max-w-[85%]">
               <div class="rounded-2xl rounded-tl-sm px-4 py-2.5 bg-surface-mist/60 dark:bg-surface-fog/60">
-                <p v-if="m.type !== 'TEXT'" class="text-2xs uppercase tracking-widest font-black text-surface-slate dark:text-surface-ash mb-0.5">{{ m.type.toLowerCase().replace(/_/g, ' ') }}</p>
-                <p class="text-md whitespace-pre-wrap break-words">{{ m.text || '—' }}</p>
+                <p v-if="m.type !== 'TEXT'" class="text-2xs uppercase tracking-widest font-black text-surface-slate dark:text-surface-ash mb-0.5">{{ inboundTypeLabel(m.type) }}</p>
+                <p class="text-md whitespace-pre-wrap break-words">{{ inboundPreview(m.text, m.type) }}</p>
                 <a v-if="m.mediaUrl" :href="m.mediaUrl" target="_blank" rel="noopener" class="text-xs underline text-brand-gold-deep">Open attachment</a>
               </div>
               <p class="text-2xs text-surface-slate dark:text-surface-ash mt-0.5 ml-1">{{ formatDateTime(m.receivedAt) }}</p>
@@ -146,6 +146,25 @@ const eventsLoading = ref(false);
 
 const current = computed(() => conversations.value.find((c) => c.phone === selected.value) || null);
 const totalUnread = computed(() => conversations.value.reduce((n, c) => n + (c.unread || 0), 0));
+
+function inboundTypeLabel(type) {
+  const normalized = String(type || 'TEXT').toUpperCase();
+  if (normalized === 'CALL') return 'WhatsApp call';
+  if (normalized === 'UNSUPPORTED') return 'Unsupported WhatsApp content';
+  return normalized.toLowerCase().replace(/_/g, ' ');
+}
+
+// Old rows were stored before the inbound parser had a friendly fallback.
+// Render them clearly too, without mutating the retained provider record.
+function inboundPreview(text, type) {
+  const normalized = String(type || 'TEXT').toUpperCase();
+  const value = String(text || '').trim();
+  if (normalized === 'CALL') return value === '[call]' || !value ? '[WhatsApp call]' : value;
+  if (normalized === 'UNSUPPORTED') {
+    return value === '[unsupported]' || !value ? '[Unsupported WhatsApp content]' : value;
+  }
+  return value || `[${inboundTypeLabel(normalized)}]`;
+}
 
 async function loadConversations() {
   try {
