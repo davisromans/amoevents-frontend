@@ -1,6 +1,9 @@
 <template>
   <PageShell title="Card templates library">
     <template #actions>
+      <button class="btn-primary" :disabled="psdImport.active || aiDraft.submitting" @click="aiDraftOpen = true">
+        <SparklesIcon class="w-4 h-4" /> Generate with AI
+      </button>
       <button class="btn-secondary" :disabled="psdImport.active || creatingBlank" @click="createBlank">
         <PlusIcon class="w-4 h-4" /> New from scratch
       </button>
@@ -147,6 +150,87 @@
         </div>
       </div>
     </AppModal>
+
+    <AppModal v-model="aiDraftOpen" title="Generate editable AI template" :maxWidth="620">
+      <form class="space-y-4" @submit.prevent="createAiDraft">
+        <div v-if="!aiDraft.submitting" class="rounded-xl border border-brand-gold/25 bg-brand-gold/5 p-3 text-xs leading-relaxed text-surface-slate dark:text-surface-ash">
+          Upload a licensed reference. AmoEvents will create an original, editable draft: text and simple geometry become layers; photos and decorative artwork become separate generated assets.
+        </div>
+
+        <template v-if="!aiDraft.submitting">
+          <label class="block">
+            <span class="field-label">Reference image *</span>
+            <input ref="aiReferenceInput" type="file" accept="image/png,image/jpeg,image/webp" class="block w-full text-sm" @change="setAiReference" />
+            <span class="field-help">PNG, JPG, or WEBP. The original image is used only as a structural reference.</span>
+          </label>
+
+          <div v-if="aiDraft.file" class="flex items-center gap-3 rounded-xl surface-inset p-2.5">
+            <img :src="aiDraft.previewUrl" alt="Reference preview" class="h-14 w-14 rounded-lg object-cover" />
+            <div class="min-w-0">
+              <p class="truncate text-sm font-bold text-surface-charcoal dark:text-surface-bone">{{ aiDraft.file.name }}</p>
+              <p class="text-2xs text-surface-slate dark:text-surface-ash">{{ aiReferenceDetails }}</p>
+            </div>
+          </div>
+
+          <div class="grid gap-3 sm:grid-cols-2">
+            <AppInput v-model="aiDraft.projectName" label="Project name *" placeholder="e.g. Emerald floral wedding" />
+            <div>
+              <label class="field-label">Category</label>
+              <select v-model="aiDraft.category" class="field-input">
+                <option v-for="c in CATEGORIES.filter(x => x.value)" :key="c.value" :value="c.value">{{ c.label }}</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label class="field-label">Target long edge</label>
+            <select v-model.number="aiDraft.targetLongEdge" class="field-input">
+              <option :value="2048">2048 px — recommended</option>
+              <option :value="2560">2560 px — high detail</option>
+              <option :value="3000">3000 px — print-oriented</option>
+            </select>
+            <p class="field-help">The reference aspect ratio is retained; the longest canvas edge is scaled to this size.</p>
+          </div>
+
+          <div>
+            <label class="field-label">Colour palette</label>
+            <input v-model="aiDraft.palette" class="field-input" placeholder="e.g. emerald #03492F, ivory, gold" />
+            <p class="field-help">Optional. Give colours or a direction; the draft keeps editable solid/gradient colours where possible.</p>
+          </div>
+
+          <div>
+            <label class="field-label">Design instructions</label>
+            <textarea v-model="aiDraft.instructions" rows="4" class="field-input resize-y" placeholder="Keep the layout elegant, use original floral PNG assets, make the couple image a new generated African couple, and bind guest name, event date, venue, family name and QR code." />
+          </div>
+
+          <label class="flex items-start gap-2.5 rounded-xl surface-inset p-3 text-sm text-surface-charcoal dark:text-surface-bone cursor-pointer">
+            <input v-model="aiDraft.rightsConfirmed" type="checkbox" class="mt-0.5 h-4 w-4 accent-brand-gold" />
+            <span>I own this reference or have permission to use it. Generate original people, photos, and decorative artwork rather than copying people or distinctive artwork from it.</span>
+          </label>
+        </template>
+
+        <div v-else class="space-y-4 py-4">
+          <div class="flex items-center gap-3">
+            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-gold/15 text-brand-gold">
+              <SparklesIcon class="h-5 w-5 animate-pulse" />
+            </div>
+            <div>
+              <p class="font-bold text-surface-charcoal dark:text-surface-bone">{{ aiDraft.stage }}</p>
+              <p class="text-xs text-surface-slate dark:text-surface-ash">{{ aiDraft.detail }}</p>
+            </div>
+          </div>
+          <div class="h-2 overflow-hidden rounded-full surface-inset">
+            <div class="h-full bg-gradient-gold transition-all duration-300" :style="{ width: `${aiDraft.progress}%` }" />
+          </div>
+          <p class="text-center text-xs text-surface-slate dark:text-surface-ash">Keep this window open while the editable project is prepared.</p>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-1">
+          <button type="button" class="btn-ghost" :disabled="aiDraft.submitting" @click="aiDraftOpen = false">Cancel</button>
+          <AppButton v-if="!aiDraft.submitting" type="submit">Create editable draft</AppButton>
+        </div>
+      </form>
+    </AppModal>
   </PageShell>
 </template>
 
@@ -180,6 +264,22 @@ const loading = ref(true);
 const uploaderOpen = ref(false);
 const uploading = ref(false);
 const draft = reactive({ name: '', category: 'wedding', file: null });
+const aiDraftOpen = ref(false);
+const aiReferenceInput = ref(null);
+const aiDraft = reactive({
+  file: null,
+  previewUrl: '',
+  projectName: '',
+  category: 'wedding',
+  targetLongEdge: 2048,
+  palette: '',
+  instructions: '',
+  rightsConfirmed: false,
+  submitting: false,
+  progress: 0,
+  stage: 'Preparing your editable project',
+  detail: '',
+});
 const psdInput = ref(null);
 const psdImport = usePsdImportStore();
 const creatingBlank = ref(false);
@@ -191,6 +291,11 @@ const uniqueImportWarnings = computed(() => {
     seen.add(key);
     return true;
   });
+});
+const aiReferenceDetails = computed(() => {
+  if (!aiDraft.file) return '';
+  const mb = (aiDraft.file.size / (1024 * 1024)).toFixed(aiDraft.file.size >= 1024 * 1024 ? 1 : 2);
+  return `${aiDraft.file.type.replace('image/', '').toUpperCase()} · ${mb} MB`;
 });
 
 // The import runs in the store, independent of this component's own
@@ -242,6 +347,74 @@ async function upload() {
     await refresh();
   } catch (err) { toast.error(apiErrorMessage(err)); }
   finally { uploading.value = false; }
+}
+
+function setAiReference(event) {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  if (aiDraft.previewUrl) URL.revokeObjectURL(aiDraft.previewUrl);
+  aiDraft.file = file;
+  aiDraft.previewUrl = URL.createObjectURL(file);
+  if (!aiDraft.projectName) aiDraft.projectName = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
+}
+
+function resetAiDraft() {
+  if (aiDraft.previewUrl) URL.revokeObjectURL(aiDraft.previewUrl);
+  Object.assign(aiDraft, {
+    file: null, previewUrl: '', projectName: '', category: 'wedding', targetLongEdge: 2048,
+    palette: '', instructions: '', rightsConfirmed: false, submitting: false, progress: 0,
+    stage: 'Preparing your editable project', detail: '',
+  });
+  if (aiReferenceInput.value) aiReferenceInput.value.value = '';
+}
+
+async function createAiDraft() {
+  if (!aiDraft.file || !aiDraft.projectName.trim()) {
+    toast.error('A reference image and project name are required.');
+    return;
+  }
+  if (!aiDraft.rightsConfirmed) {
+    toast.error('Confirm that you have the right to use this reference first.');
+    return;
+  }
+  aiDraft.submitting = true;
+  aiDraft.progress = 3;
+  aiDraft.stage = 'Uploading reference image';
+  aiDraft.detail = 'Sending your brief securely to the template generator…';
+  try {
+    const result = await api.adminCreateAiDraft(aiDraft.file, {
+      name: aiDraft.projectName.trim(),
+      projectName: aiDraft.projectName.trim(),
+      category: aiDraft.category,
+      targetLongEdge: aiDraft.targetLongEdge,
+      palette: aiDraft.palette.trim(),
+      instructions: aiDraft.instructions.trim(),
+      rightsConfirmed: true,
+      generateOriginalArtwork: true,
+    }, {
+      onUploadProgress: ({ loaded, total }) => {
+        if (!total) return;
+        aiDraft.progress = Math.min(45, Math.max(3, Math.round((loaded / total) * 45)));
+      },
+    });
+    aiDraft.progress = 92;
+    aiDraft.stage = 'Opening editable project';
+    aiDraft.detail = 'Your layers and generated assets are ready.';
+    const template = result?.template || result?.data?.template || result?.draft || result?.data?.draft || result;
+    const templateId = template?._id || template?.id || result?.templateId || result?.draftId || result?.data?.templateId || result?.data?.draftId;
+    if (!templateId) throw new Error('The generator did not return an editable template ID.');
+    aiDraft.progress = 100;
+    await refresh();
+    openStudio(templateId);
+    aiDraftOpen.value = false;
+    resetAiDraft();
+  } catch (err) {
+    toast.error(apiErrorMessage(err));
+    aiDraft.submitting = false;
+    aiDraft.progress = 0;
+    aiDraft.stage = 'Preparing your editable project';
+    aiDraft.detail = '';
+  }
 }
 
 function importPsd(e) {

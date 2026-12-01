@@ -144,3 +144,22 @@ export const adminGet = (id) => http.get(`/admin/card-templates/${id}`).then(unw
 
 // Starts a brand-new template on an empty canvas — no PSD/clone required.
 export const adminCreateBlank = (meta) => http.post('/admin/card-templates/blank', meta || {}).then(unwrap);
+
+// AI editable-template draft. The backend receives the reference and returns
+// a draft template once its analysis/composition job is complete. Keep this
+// multipart request out of the offline queue: reference files and AI jobs
+// must be submitted while the admin is online.
+export async function adminCreateAiDraft(file, options = {}, { onUploadProgress } = {}) {
+  const form = new FormData();
+  form.append('reference', file, file.name);
+  Object.entries(options).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') form.append(key, String(value));
+  });
+  const response = await http.post('/admin/card-templates/ai-drafts', form, {
+    timeout: 15 * 60 * 1000,
+    offlineCache: false,
+    headers: { 'Content-Type': 'multipart/form-data' },
+    onUploadProgress,
+  });
+  return unwrap(response);
+}
