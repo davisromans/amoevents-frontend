@@ -73,23 +73,29 @@
       </div>
     </div>
 
-    <div v-if="resumableAiJobs.length" class="surface-card p-4 mb-4 border-l-4 border-amber-400">
+    <div v-if="trackedAiJobs.length" class="surface-card p-4 mb-4 border-l-4" :class="activeAiJobs.length ? 'border-brand-gold' : 'border-amber-400'">
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p class="text-sm font-bold text-surface-charcoal dark:text-surface-bone">Paused AI template jobs</p>
-          <p class="text-xs text-surface-slate dark:text-surface-ash">Saved artwork is retained. Resuming continues from the checkpoint instead of repeating paid generation.</p>
+          <p class="text-sm font-bold text-surface-charcoal dark:text-surface-bone">AI template jobs</p>
+          <p class="text-xs text-surface-slate dark:text-surface-ash">Running jobs remain visible here. Saved artwork is retained, so resume never repeats completed paid generation.</p>
         </div>
         <button class="btn-ghost !text-xs shrink-0" @click="refreshAiJobs">Refresh</button>
       </div>
       <div class="mt-3 space-y-2">
-        <div v-for="job in resumableAiJobs" :key="job.id" class="flex flex-col gap-2 rounded-xl surface-inset p-3 sm:flex-row sm:items-center sm:justify-between">
+        <div v-for="job in trackedAiJobs" :key="job.id" class="rounded-xl surface-inset p-3">
+          <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div class="min-w-0">
             <p class="truncate text-sm font-semibold text-surface-charcoal dark:text-surface-bone">{{ templateName(job.templateId) }}</p>
             <p class="text-2xs text-surface-slate dark:text-surface-ash">{{ job.assetCount || 0 }} artwork asset{{ job.assetCount === 1 ? '' : 's' }} retained · {{ job.stage || 'Paused' }}</p>
           </div>
-          <button class="btn-secondary !text-xs shrink-0" :disabled="resumingJobId === job.id" @click="resumeSavedAiDraft(job)">
+          <button v-if="job.resumable" class="btn-secondary !text-xs shrink-0" :disabled="resumingJobId === job.id" @click="resumeSavedAiDraft(job)">
             {{ resumingJobId === job.id ? 'Resuming…' : 'Resume job' }}
           </button>
+          <span v-else class="chip-success !text-2xs shrink-0">{{ Number(job.progress) || 0 }}% · working</span>
+          </div>
+          <div v-if="['queued', 'processing'].includes(job.status)" class="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-mist dark:bg-surface-fog">
+            <div class="h-full bg-gradient-gold transition-all duration-300" :style="{ width: `${Math.max(4, Number(job.progress) || 0)}%` }" />
+          </div>
         </div>
       </div>
     </div>
@@ -363,7 +369,8 @@ const filtered = computed(() => items.value.filter((t) => {
   if (typeFilter.value && t.sourceType !== typeFilter.value) return false;
   return true;
 }));
-const resumableAiJobs = computed(() => aiJobs.value.filter((job) => job.resumable));
+const activeAiJobs = computed(() => aiJobs.value.filter((job) => ['queued', 'processing'].includes(job.status)));
+const trackedAiJobs = computed(() => aiJobs.value.filter((job) => job.resumable || ['queued', 'processing'].includes(job.status)));
 
 function templateName(templateId) {
   return items.value.find((template) => template._id === templateId)?.name || 'Editable AI template';
@@ -522,6 +529,7 @@ async function resumeSavedAiDraft(job) {
   resumingJobId.value = job.id;
   try {
     const resumed = await api.adminResumeAiDraftJob(job.id);
+    aiJobs.value = aiJobs.value.map((current) => current.id === job.id ? { ...current, ...resumed, resumable: false, stage: 'Resuming saved checkpoint…', progress: Math.max(5, Number(current.progress) || 0) } : current);
     toast.success('Resuming from saved artwork…');
     await api.waitForAiDraftJob(job.id, {
       onProgress: async (next) => {
