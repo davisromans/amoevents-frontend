@@ -73,6 +73,27 @@
       </div>
     </div>
 
+    <div v-if="resumableAiJobs.length" class="surface-card p-4 mb-4 border-l-4 border-amber-400">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p class="text-sm font-bold text-surface-charcoal dark:text-surface-bone">Paused AI template jobs</p>
+          <p class="text-xs text-surface-slate dark:text-surface-ash">Saved artwork is retained. Resuming continues from the checkpoint instead of repeating paid generation.</p>
+        </div>
+        <button class="btn-ghost !text-xs shrink-0" @click="refreshAiJobs">Refresh</button>
+      </div>
+      <div class="mt-3 space-y-2">
+        <div v-for="job in resumableAiJobs" :key="job.id" class="flex flex-col gap-2 rounded-xl surface-inset p-3 sm:flex-row sm:items-center sm:justify-between">
+          <div class="min-w-0">
+            <p class="truncate text-sm font-semibold text-surface-charcoal dark:text-surface-bone">{{ templateName(job.templateId) }}</p>
+            <p class="text-2xs text-surface-slate dark:text-surface-ash">{{ job.assetCount || 0 }} artwork asset{{ job.assetCount === 1 ? '' : 's' }} retained · {{ job.stage || 'Paused' }}</p>
+          </div>
+          <button class="btn-secondary !text-xs shrink-0" :disabled="resumingJobId === job.id" @click="resumeSavedAiDraft(job)">
+            {{ resumingJobId === job.id ? 'Resuming…' : 'Resume job' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- Search & filter (Batch 24) — built to hold up at a library of hundreds -->
     <div v-if="!loading && items.length" class="flex flex-col sm:flex-row gap-2 mb-4">
       <div class="relative flex-1 max-w-md">
@@ -270,6 +291,8 @@ const CATEGORIES = [
 
 const toast = useToast();
 const items = ref([]);
+const aiJobs = ref([]);
+const resumingJobId = ref('');
 const loading = ref(true);
 const uploaderOpen = ref(false);
 const uploading = ref(false);
@@ -340,12 +363,28 @@ const filtered = computed(() => items.value.filter((t) => {
   if (typeFilter.value && t.sourceType !== typeFilter.value) return false;
   return true;
 }));
+const resumableAiJobs = computed(() => aiJobs.value.filter((job) => job.resumable));
+
+function templateName(templateId) {
+  return items.value.find((template) => template._id === templateId)?.name || 'Editable AI template';
+}
 
 async function refresh() {
   loading.value = true;
-  try { items.value = await api.adminList(); }
+  try {
+    const [templates, jobs] = await Promise.all([api.adminList(), api.adminListAiDraftJobs()]);
+    items.value = templates;
+    aiJobs.value = Array.isArray(jobs) ? jobs : [];
+  }
   catch (err) { toast.error(apiErrorMessage(err)); }
   finally { loading.value = false; }
+}
+
+async function refreshAiJobs() {
+  try {
+    const jobs = await api.adminListAiDraftJobs();
+    aiJobs.value = Array.isArray(jobs) ? jobs : [];
+  } catch (err) { toast.error(apiErrorMessage(err)); }
 }
 
 async function upload() {
@@ -475,6 +514,27 @@ async function resumeAiDraft() {
     aiDraft.resumeAssetCount = Number(job?.assetCount) || aiDraft.resumeAssetCount;
     toast.error(apiErrorMessage(err));
     aiDraft.submitting = false;
+  }
+}
+
+async function resumeSavedAiDraft(job) {
+  if (!job?.id) return;
+  resumingJobId.value = job.id;
+  try {
+    const resumed = await api.adminResumeAiDraftJob(job.id);
+    toast.success('Resuming from saved artwork…');
+    await api.waitForAiDraftJob(job.id, {
+      onProgress: async (next) => {
+        aiJobs.value = aiJobs.value.map((current) => current.id === job.id ? { ...current, ...next } : current);
+      },
+    });
+    await refresh();
+    openStudio(resumed.templateId);
+  } catch (err) {
+    await refreshAiJobs();
+    toast.error(apiErrorMessage(err));
+  } finally {
+    resumingJobId.value = '';
   }
 }
 

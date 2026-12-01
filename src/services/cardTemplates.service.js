@@ -167,6 +167,9 @@ export async function adminCreateAiDraft(file, options = {}, { onUploadProgress 
 export const adminGetAiDraftJob = (jobId) =>
   http.get(`/admin/card-templates/ai-drafts/jobs/${jobId}`, { offlineCache: false }).then(unwrap);
 
+export const adminListAiDraftJobs = () =>
+  http.get('/admin/card-templates/ai-drafts/jobs', { offlineCache: false }).then(unwrap);
+
 export const adminResumeAiDraftJob = (jobId) =>
   http.post(`/admin/card-templates/ai-drafts/jobs/${jobId}/resume`, {}, { offlineCache: false }).then(unwrap);
 
