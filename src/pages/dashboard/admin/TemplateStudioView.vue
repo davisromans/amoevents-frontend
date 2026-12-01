@@ -3508,10 +3508,17 @@ async function boot() {
         const tpl = await api.adminGet(id);
         template.value = tpl;
         const cloudPages = tpl.pages?.length ? tpl.pages : [{ name: 'Page 1', document: tpl.document || blank() }];
+        const cloudVersion = Number(tpl.documentVersion || 0);
+        const localVersion = Number(localDraft?.template?.documentVersion || 0);
+        // Background reconstruction/import jobs can replace the cloud document
+        // while an older browser draft is still marked dirty. A higher server
+        // document version is authoritative; reopening must never show that
+        // stale offline copy or let it overwrite the reconstructed template.
+        const cloudIsNewer = cloudVersion > localVersion;
         const legacyUnsyncedDraft = localDraft?.dirty == null
           && localDraft?.savedLocallyAt > (new Date(tpl.updatedAt || 0).getTime() + 1000)
           && JSON.stringify(localDraft.pages) !== JSON.stringify(cloudPages);
-        const localIsNewer = localDraft?.pages?.length && (localDraft.dirty === true || legacyUnsyncedDraft);
+        const localIsNewer = !cloudIsNewer && localDraft?.pages?.length && (localDraft.dirty === true || legacyUnsyncedDraft);
         if (localIsNewer) {
           name.value = localDraft.name || tpl.name;
           pages.value = localDraft.pages;
