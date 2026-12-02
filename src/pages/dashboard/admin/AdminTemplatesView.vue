@@ -376,6 +376,47 @@ function templateName(templateId) {
   return items.value.find((template) => template._id === templateId)?.name || 'Editable AI template';
 }
 
+function countEditableLayers(layers) {
+  return (layers || []).reduce((count, layer) => {
+    // A folder by itself is not visible content.  Count only renderable leaf
+    // layers so an empty set of generated groups cannot pass this guard.
+    if (Array.isArray(layer?.children)) return count + countEditableLayers(layer.children);
+    return count + 1;
+  }, 0);
+}
+
+function editableDocumentFor(template) {
+  const pages = Array.isArray(template?.pages) && template.pages.length
+    ? template.pages
+    : [{ document: template?.document }];
+  return pages.some((page) => countEditableLayers(page?.document?.layers) > 0);
+}
+
+const pause = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+// A job reaching "completed" means the worker has finished its task, not
+// necessarily that a browser which immediately follows it has observed the
+// committed document.  Verify the actual document before opening Studio so
+// users never land in an empty Untitled canvas and believe generation worked.
+async function waitForPublishedAiTemplate(templateId, { timeoutMs = 45_000 } = {}) {
+  const started = Date.now();
+  let lastTemplate = null;
+  let lastError = null;
+  while (Date.now() - started < timeoutMs) {
+    try {
+      const template = await api.adminGet(templateId, { fresh: true });
+      lastTemplate = template;
+      if (template?.sourceType === 'document' && editableDocumentFor(template)) return template;
+    } catch (error) {
+      lastError = error;
+    }
+    await pause(1000);
+  }
+  if (lastError) throw lastError;
+  const receivedName = lastTemplate?.name ? ` “${lastTemplate.name}”` : '';
+  throw new Error(`The editable layers for${receivedName} are not published yet. The job has been kept in the library; do not open a blank Studio.`);
+}
+
 async function refresh() {
   loading.value = true;
   try {
@@ -475,8 +516,11 @@ async function createAiDraft() {
     aiDraft.progress = 100;
     aiDraft.stage = 'Opening editable project';
     aiDraft.detail = 'Text, shapes, groups and generated artwork are ready.';
+    // Do not open the Studio merely because the job endpoint says completed.
+    // The route must receive a non-empty, persisted editable document first.
+    await waitForPublishedAiTemplate(templateId);
     await refresh();
-    openStudio(templateId);
+    openStudio(templateId, { forceCloud: true });
     aiDraftOpen.value = false;
     resetAiDraft();
   } catch (err) {
@@ -511,9 +555,10 @@ async function resumeAiDraft() {
         aiDraft.detail = job.assetCount ? `${job.assetCount} generated artwork asset${job.assetCount === 1 ? '' : 's'} retained.` : 'Checking the layer plan…';
       },
     });
-    await refresh();
     if (!resumed.templateId) throw new Error('The resumed job did not return its template.');
-    openStudio(resumed.templateId);
+    await waitForPublishedAiTemplate(resumed.templateId);
+    await refresh();
+    openStudio(resumed.templateId, { forceCloud: true });
     aiDraftOpen.value = false;
     resetAiDraft();
   } catch (err) {
@@ -536,8 +581,10 @@ async function resumeSavedAiDraft(job) {
         aiJobs.value = aiJobs.value.map((current) => current.id === job.id ? { ...current, ...next } : current);
       },
     });
+    if (!resumed.templateId) throw new Error('The resumed job did not return its template.');
+    await waitForPublishedAiTemplate(resumed.templateId);
     await refresh();
-    openStudio(resumed.templateId);
+    openStudio(resumed.templateId, { forceCloud: true });
   } catch (err) {
     await refreshAiJobs();
     toast.error(apiErrorMessage(err));
@@ -577,8 +624,13 @@ async function createBlank() {
 // The Studio is a standalone full-page route (no dashboard chrome) — opened
 // in a new tab so the admin doesn't lose their place in the library grid,
 // same as Photopea/Figma opening the editor as its own window.
-function openStudio(id) {
-  window.open(`/studio/templates/${id}`, '_blank');
+function openStudio(id, { forceCloud = false } = {}) {
+  if (!id) {
+    toast.error('This template does not have an ID yet. Studio was not opened.');
+    return;
+  }
+  const suffix = forceCloud ? '?source=cloud' : '';
+  window.open(`/studio/templates/${id}${suffix}`, '_blank');
 }
 
 async function save(tpl) {

@@ -3505,7 +3505,12 @@ async function boot() {
     } else if (id) {
       try {
         if (!isOnline.value) throw new Error('offline');
-        const tpl = await api.adminGet(id);
+        // AI generation opens Studio with source=cloud after the library has
+        // verified the published document.  A dirty IndexedDB shell from the
+        // pre-generation row must never replace that verified document with
+        // an empty “Untitled template” canvas.
+        const forceCloud = route.query.source === 'cloud';
+        const tpl = await api.adminGet(id, { fresh: forceCloud });
         template.value = tpl;
         const cloudPages = tpl.pages?.length ? tpl.pages : [{ name: 'Page 1', document: tpl.document || blank() }];
         const cloudVersion = Number(tpl.documentVersion || 0);
@@ -3518,7 +3523,7 @@ async function boot() {
         const legacyUnsyncedDraft = localDraft?.dirty == null
           && localDraft?.savedLocallyAt > (new Date(tpl.updatedAt || 0).getTime() + 1000)
           && JSON.stringify(localDraft.pages) !== JSON.stringify(cloudPages);
-        const localIsNewer = !cloudIsNewer && localDraft?.pages?.length && (localDraft.dirty === true || legacyUnsyncedDraft);
+        const localIsNewer = !forceCloud && !cloudIsNewer && localDraft?.pages?.length && (localDraft.dirty === true || legacyUnsyncedDraft);
         if (localIsNewer) {
           name.value = localDraft.name || tpl.name;
           pages.value = localDraft.pages;
@@ -3529,6 +3534,10 @@ async function boot() {
           pages.value = cloudPages;
         }
       } catch (err) {
+        // Never convert a deliberate cloud-open into a deceptively blank
+        // offline editor.  The caller specifically asked for the freshly
+        // published AI document, so make a real fetch failure visible.
+        if (route.query.source === 'cloud') throw err;
         if (!localDraft) throw err;
         template.value = localDraft.template || { _id: id };
         name.value = localDraft.name || 'Untitled template';

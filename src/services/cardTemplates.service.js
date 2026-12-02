@@ -140,7 +140,13 @@ export async function adminImportPsd(file, meta, { onUploadProgress, onStage } =
 }
 
 // Fetch one template with its full editable document.
-export const adminGet = (id) => http.get(`/admin/card-templates/${id}`).then(unwrap);
+// Studio explicitly decides when an offline snapshot is appropriate.  In
+// particular, a newly-completed AI job must never open from an old cached
+// response: that can be the short-lived, empty template row created before
+// the worker writes its editable document.
+export const adminGet = (id, { fresh = false } = {}) => http.get(`/admin/card-templates/${id}`, {
+  offlineCache: !fresh,
+}).then(unwrap);
 
 // Starts a brand-new template on an empty canvas — no PSD/clone required.
 export const adminCreateBlank = (meta) => http.post('/admin/card-templates/blank', meta || {}).then(unwrap);
