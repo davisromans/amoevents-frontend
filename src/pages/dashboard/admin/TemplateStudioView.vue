@@ -2020,7 +2020,7 @@ function insertEmptyLayer() {
     perPixelTargetFind: true,
   });
   img.set('objectCaching', false);
-  img.set('data', { layerId: `layer_${Math.random().toString(36).slice(2, 10)}`, name: 'New layer', liveCanvas: true });
+  img.set('data', { layerId: `layer_${Math.random().toString(36).slice(2, 10)}`, name: 'New layer', liveCanvas: true, liveCanvasDirty: true });
   fabricCanvasRaw.add(img);
   fabricCanvasRaw.setActiveObject(img);
   refreshLayersList();
@@ -2808,7 +2808,7 @@ async function applySmartObjectDocument(target, smartDocument, smartName = 'Link
   replacement.set('data', {
     ...oldData, name: oldData.name || smartName, smartObject: true,
     smartObjectSource: null, smartObjectDocument: plainClone(smartDocument),
-    layerEffects: [], layerEffectBase: null, liveCanvas: true,
+    layerEffects: [], layerEffectBase: null, liveCanvas: true, liveCanvasDirty: true,
   });
   previewCanvas.dispose();
   collection.remove(target); collection.insertAt(Math.max(0, index), replacement);
@@ -2943,7 +2943,7 @@ async function onMergeLayers(layers) {
   targets.forEach((o) => fabricCanvasRaw.remove(o));
   const img = await fabric.FabricImage.fromURL(dataUrl);
   img.set({ left: bounds.left, top: bounds.top, originX: 'left', originY: 'top', scaleX: bounds.width / img.width, scaleY: bounds.height / img.height });
-  img.set('data', { layerId: `layer_${Math.random().toString(36).slice(2, 10)}`, name: 'Merged', liveCanvas: true });
+  img.set('data', { layerId: `layer_${Math.random().toString(36).slice(2, 10)}`, name: 'Merged', liveCanvas: true, liveCanvasDirty: true });
   fabricCanvasRaw.insertAt(topZ, img);
   fabricCanvasRaw.setActiveObject(img);
   refreshLayersList();
@@ -3667,14 +3667,29 @@ function walkFabricObjects(objects, out = []) {
   }
   return out;
 }
+function canvasPngBlobWithDeadline(canvas, timeoutMs = 5000) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (blob) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(blob || null);
+    };
+    const timer = window.setTimeout(() => finish(null), timeoutMs);
+    try { canvas.toBlob(finish, 'image/png'); } catch { finish(null); }
+  });
+}
 async function elementPngBlob(element) {
   if (!element) return null;
-  if (typeof element.toBlob === 'function') return new Promise((resolve) => element.toBlob(resolve, 'image/png'));
-  const canvas = window.document.createElement('canvas');
-  canvas.width = element.naturalWidth || element.width || 1;
-  canvas.height = element.naturalHeight || element.height || 1;
-  canvas.getContext('2d').drawImage(element, 0, 0, canvas.width, canvas.height);
-  return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+  if (typeof element.toBlob === 'function') return canvasPngBlobWithDeadline(element);
+  try {
+    const canvas = window.document.createElement('canvas');
+    canvas.width = element.naturalWidth || element.width || 1;
+    canvas.height = element.naturalHeight || element.height || 1;
+    canvas.getContext('2d').drawImage(element, 0, 0, canvas.width, canvas.height);
+    return canvasPngBlobWithDeadline(canvas);
+  } catch { return null; }
 }
 async function persistLiveCanvasLayers({ cloud = false } = {}) {
   if (!fabricCanvasRaw || persistingLiveCanvases) return;
@@ -3684,7 +3699,11 @@ async function persistLiveCanvasLayers({ cloud = false } = {}) {
   try {
     for (const img of targets) {
       let data = img.get('data') || {};
-      if (data.liveCanvas) {
+      // A flattened/rasterized layer needs one cloud upload when it is first
+      // created, then only after pixels actually change. Old PSD imports can
+      // contain many such layers; re-encoding every one before every save
+      // made the Studio appear to hang before it even sent the PATCH request.
+      if (data.liveCanvas && (!cloud || data.liveCanvasDirty || !data.liveCanvasCloudAssetId)) {
         const blob = await elementPngBlob(img.getElement());
         if (blob) {
           const localAssetId = data.localAssetId || `local:${localProjectId.value}:layer:${data.layerId || crypto.randomUUID()}`;
@@ -3698,7 +3717,7 @@ async function persistLiveCanvasLayers({ cloud = false } = {}) {
             const hasCloudAsset = data.liveCanvasCloudAssetId && data.assetId === data.liveCanvasCloudAssetId;
             const asset = hasCloudAsset ? await replaceAsset(data.assetId, file) : await uploadAsset(file, { name: data.name || 'Layer' });
             await cacheLocalTemplateAsset(asset._id, blob);
-            data = { ...data, assetId: asset._id, localAssetId: null, liveCanvasCloudAssetId: asset._id };
+            data = { ...data, assetId: asset._id, localAssetId: null, liveCanvasCloudAssetId: asset._id, liveCanvasDirty: false };
           }
           img.set('data', data);
         }

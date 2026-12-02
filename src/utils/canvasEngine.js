@@ -897,7 +897,7 @@ export async function rasterizeObject(canvas, obj) {
     originX: 'left', originY: 'top',
     scaleX: w / img.width, scaleY: h / img.height,
   });
-  img.set('data', { ...data, name: data.name ? `${data.name} (rasterized)` : 'Rasterized layer', liveCanvas: true });
+  img.set('data', { ...data, name: data.name ? `${data.name} (rasterized)` : 'Rasterized layer', liveCanvas: true, liveCanvasDirty: true });
 
   if (parent) {
     const index = parent.getObjects().indexOf(obj);
