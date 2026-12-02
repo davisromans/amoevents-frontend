@@ -63,13 +63,12 @@ export async function applyUpdate() {
   if (candidateVersion) {
     try { localStorage.setItem(APPLIED_KEY, candidateVersion); } catch {}
   }
-  // Use the same framework-independent recovery path as the boot screen.
-  // It adds a cache-busting URL after clearing only CacheStorage/SW state;
-  // localStorage auth and IndexedDB offline event data are preserved.
-  if (typeof window.__recoverAmoEvents === 'function') {
-    await window.__recoverAmoEvents();
-    return;
-  }
+  // Do not delegate to the boot recovery function here. That function is
+  // deliberately single-shot; after a previous recovery attempt it can
+  // refuse a later update request and strand the user on the stale bundle.
+  // This path always performs a fresh, cache-busted navigation. It clears
+  // only CacheStorage/service-worker state: auth and IndexedDB offline data
+  // remain untouched.
   try {
     if ('serviceWorker' in navigator) {
       const regs = await navigator.serviceWorker.getRegistrations();
@@ -82,7 +81,9 @@ export async function applyUpdate() {
       await Promise.all(keys.map((k) => caches.delete(k)));
     }
   } catch {}
-  window.location.reload();
+  const url = new URL(window.location.href);
+  url.searchParams.set('_app_update', Date.now().toString());
+  window.location.replace(url.toString());
 }
 
 export function useAppUpdate() {
