@@ -256,7 +256,17 @@
           </div>
         </div>
 
-        <div v-if="loading" class="absolute inset-0 flex items-center justify-center bg-[#e5e5e5]/70 dark:bg-[#1a1a1a]/70">
+        <div v-if="loadError" class="absolute inset-0 z-40 flex items-center justify-center bg-[#e5e5e5]/95 px-6 text-center dark:bg-[#1a1a1a]/95">
+          <div class="max-w-md surface-card shadow-card rounded-2xl p-6">
+            <h2 class="text-lg font-extrabold text-surface-charcoal dark:text-surface-bone">This template could not be opened</h2>
+            <p class="mt-2 text-sm leading-6 text-surface-slate dark:text-surface-ash">{{ loadError }}</p>
+            <div class="mt-5 flex justify-center gap-2">
+              <button class="btn-secondary" @click="closeStudio">Back to templates</button>
+              <button class="btn-primary" @click="boot">Try again</button>
+            </div>
+          </div>
+        </div>
+        <div v-else-if="loading" class="absolute inset-0 flex items-center justify-center bg-[#e5e5e5]/70 dark:bg-[#1a1a1a]/70">
           <LoadingSpinner />
         </div>
 
@@ -595,6 +605,7 @@ function closeStudio() {
 }
 
 const loading = ref(true);
+const loadError = ref('');
 const saving = ref(false);
 const autosaveStatus = ref(''); // '' | 'pending' | 'local' | 'cloud'
 const isOnline = ref(typeof navigator === 'undefined' ? true : navigator.onLine);
@@ -3492,6 +3503,7 @@ async function onMissingFontUseDefault(family) {
 
 async function boot() {
   loading.value = true;
+  loadError.value = '';
   try {
     const id = route.params.id;
     const blank = () => ({ version: 1, width: 1080, height: 1920, background: '#FFFFFF', fontFamilies: [], layers: [] });
@@ -3627,7 +3639,8 @@ async function boot() {
     readyForAutosave = true;
     await saveLocalDraft({ notify: false, dirty: localDraftNeedsSync });
   } catch (err) {
-    toast.error(apiErrorMessage(err));
+    loadError.value = apiErrorMessage(err) || 'The template is unavailable. It was not opened as an empty local project.';
+    toast.error(loadError.value);
   } finally {
     loading.value = false;
   }
