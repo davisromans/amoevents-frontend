@@ -289,13 +289,31 @@ function sourceLayerMetadata(layer) {
   return source;
 }
 
+// Older Studio builds added uploaded/shared artwork with Fabric's default
+// centre origin, then persisted `left`/`top` without recording that origin.
+// PSD-imported layers have `source`, and newer Studio layers carry the
+// explicit `positionOrigin` marker, so this only repairs those historical
+// free-positioned image layers.  Without it, reopening a poster shifts the
+// full background, portraits and decorations by half their own dimensions.
+function layerPosition(layer) {
+  const legacyCenteredImage = layer?.type === 'image'
+    && !layer?.positionOrigin
+    && !layer?.source
+    && !layer?.convertedFromText;
+  return {
+    left: legacyCenteredImage ? Number(layer.x || 0) - Number(layer.width || 0) / 2 : layer.x,
+    top: legacyCenteredImage ? Number(layer.y || 0) - Number(layer.height || 0) / 2 : layer.y,
+  };
+}
+
 function applyLayerEffects(fabricObj, layer) {
   applyLayerEffectStack(fabricObj, layer.effects || []);
 }
 
 function applyCommon(fabricObj, layer, { skipPosition } = {}) {
+  const position = layerPosition(layer);
   fabricObj.set({
-    ...(skipPosition ? {} : { left: layer.x, top: layer.y }),
+    ...(skipPosition ? {} : position),
     // Fabric v6's default originX/originY is 'center', but every PSD
     // coordinate (and our own schema — see docs/template-document-schema.md)
     // is TOP-LEFT. Without this, every layer renders shifted by (half its
@@ -316,6 +334,10 @@ function applyCommon(fabricObj, layer, { skipPosition } = {}) {
   });
   fabricObj.set('data', {
     layerId: layer.id,
+    // Every object loaded from a historical centre-origin document has now
+    // been normalized to top-left coordinates. Persist that fact on its next
+    // local/cloud save so the correction is applied exactly once.
+    positionOrigin: 'top-left',
     binding: layer.binding || null,
     locked: !!layer.locked,
     name: layer.name,
@@ -612,6 +634,7 @@ function fabricToLayer(obj) {
     smartObjectSource: clonePlain(data.smartObjectSource || preserved.smartObjectSource || null),
     smartObjectDocument: clonePlain(data.smartObjectDocument || preserved.smartObjectDocument || null),
     effects: preservedEffects,
+    positionOrigin: data.positionOrigin || preserved.positionOrigin || 'top-left',
   };
 
   if (data.isAdjustmentLayer) {

@@ -2375,6 +2375,7 @@ async function onImageFileChosen(e) {
       left: (document.value.width - img.width * scale) / 2,
       top: (document.value.height - img.height * scale) / 2,
       scaleX: scale, scaleY: scale,
+      originX: 'left', originY: 'top',
     });
     img.set('data', {
       layerId: `layer_${Math.random().toString(36).slice(2, 10)}`,
@@ -2383,6 +2384,7 @@ async function onImageFileChosen(e) {
       localAssetId,
       sourceWidth: img.width,
       sourceHeight: img.height,
+      positionOrigin: 'top-left',
     });
     fabricCanvasRaw.add(img);
     fabricCanvasRaw.setActiveObject(img);
