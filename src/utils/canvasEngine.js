@@ -617,8 +617,13 @@ function fabricToLayer(obj) {
     ...preserved,
     id: data.layerId || `layer_${Math.random().toString(36).slice(2, 10)}`,
     name: data.name || obj.type,
-    x: Math.round(obj.left),
-    y: Math.round(obj.top),
+    // QR layers are redrawn when their style changes. Use the explicit
+    // authored position captured by the Studio redraw path when available;
+    // otherwise use Fabric's current top-left coordinates. This prevents a
+    // redraw-induced origin change from silently publishing the old QR
+    // position.
+    x: Math.round(data.isQr && Number.isFinite(Number(data.authoredLeft)) ? Number(data.authoredLeft) : Number(obj.left) || 0),
+    y: Math.round(data.isQr && Number.isFinite(Number(data.authoredTop)) ? Number(data.authoredTop) : Number(obj.top) || 0),
     width: Math.round(obj.getScaledWidth()),
     height: Math.round(obj.getScaledHeight()),
     rotation: obj.angle || 0,

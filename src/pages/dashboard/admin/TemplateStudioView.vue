@@ -1984,15 +1984,43 @@ async function onUpdateQr(obj, patch) {
   if (!obj) return;
   const { renderQrImage } = await import('@/utils/qrLayerRenderer');
   const data = { ...(obj.get('data') || {}), ...patch, isQr: true };
+  // Rebuilding the QR image changes its intrinsic dimensions. Fabric can
+  // recalculate the object's origin while setElement() is running, which
+  // used to make the QR jump back to an earlier position when the document
+  // was serialized for Save to cloud. Capture and restore the authored
+  // top-left position explicitly around the redraw.
+  const authoredLeft = Number(obj.left) || 0;
+  const authoredTop = Number(obj.top) || 0;
   const width = obj.getScaledWidth();
   const height = obj.getScaledHeight();
   const fresh = await renderQrImage({ ...data, panelWidth: width, panelHeight: height });
   obj.setElement(fresh.getElement());
-  obj.set({ width: fresh.width, height: fresh.height, scaleX: 1, scaleY: 1, data });
+  obj.set({
+    left: authoredLeft,
+    top: authoredTop,
+    originX: 'left',
+    originY: 'top',
+    width: fresh.width,
+    height: fresh.height,
+    scaleX: 1,
+    scaleY: 1,
+    data: { ...data, positionOrigin: 'top-left', authoredLeft, authoredTop },
+  });
   obj.setCoords();
   fabricCanvasRaw.requestRenderAll();
   fabricCanvasRaw.fire('object:modified', { target: obj });
   refreshLayersList();
+}
+
+function syncQrAuthoredPosition(event) {
+  const obj = event?.target;
+  if (!obj?.get?.('data')?.isQr) return;
+  obj.set('data', {
+    ...(obj.get('data') || {}),
+    positionOrigin: 'top-left',
+    authoredLeft: Number(obj.left) || 0,
+    authoredTop: Number(obj.top) || 0,
+  });
 }
 
 // Photoshop's "New Layer" — a fully transparent, full-canvas-size raster
@@ -3633,11 +3661,13 @@ async function boot() {
     fabricCanvasRaw.on('mouse:move', updateBrushCursor);
     fabricCanvasRaw.on('mouse:out', hideBrushCursor);
     fabricCanvasRaw.on('object:moving', onObjectMovingShowGuides);
+    fabricCanvasRaw.on('object:moving', syncQrAuthoredPosition);
     fabricCanvasRaw.on('object:moving', syncPixelSelectionOverlay);
     fabricCanvasRaw.on('object:scaling', syncPixelSelectionOverlay);
     fabricCanvasRaw.on('object:rotating', syncPixelSelectionOverlay);
     fabricCanvasRaw.on('object:skewing', syncPixelSelectionOverlay);
     fabricCanvasRaw.on('object:modified', syncPixelSelectionOverlay);
+    fabricCanvasRaw.on('object:modified', syncQrAuthoredPosition);
     fabricCanvasRaw.on('mouse:up', clearGuides);
 
     resetHistory();
@@ -3757,8 +3787,23 @@ async function persistLiveCanvasLayers({ cloud = false } = {}) {
   }
 }
 
+function syncAllQrAuthoredPositions() {
+  for (const obj of walkFabricObjects(fabricCanvasRaw?.getObjects?.() || [])) {
+    if (!obj?.get?.('data')?.isQr) continue;
+    obj.set('data', {
+      ...(obj.get('data') || {}),
+      positionOrigin: 'top-left',
+      authoredLeft: Number(obj.left) || 0,
+      authoredTop: Number(obj.top) || 0,
+    });
+  }
+}
+
 function captureActivePage() {
   if (!fabricCanvasRaw) return;
+  // Always sample the live Fabric objects immediately before serializing.
+  // Autosave, Cmd/Ctrl+S, and the cloud button all share this path.
+  syncAllQrAuthoredPositions();
   pages.value[activePage.value].document = serializeDocument(fabricCanvasRaw, { previousDocument: pages.value[activePage.value].document });
 }
 async function switchPage(index) {
