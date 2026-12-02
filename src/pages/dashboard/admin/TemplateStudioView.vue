@@ -3532,10 +3532,19 @@ async function boot() {
         // document version is authoritative; reopening must never show that
         // stale offline copy or let it overwrite the reconstructed template.
         const cloudIsNewer = cloudVersion > localVersion;
-        const legacyUnsyncedDraft = localDraft?.dirty == null
-          && localDraft?.savedLocallyAt > (new Date(tpl.updatedAt || 0).getTime() + 1000)
+        // A cloud save can be interrupted after IndexedDB has already recorded
+        // a local snapshot as clean (for example during asset encoding).  Do
+        // not discard that newer, different document merely because its dirty
+        // flag is false: it is still the only copy of the user's work until
+        // the server document actually catches up.  `source=cloud` remains an
+        // explicit opt-in to the server copy, and a higher document version is
+        // always authoritative.
+        const localDiffersFromCloud = localDraft?.pages?.length
           && JSON.stringify(localDraft.pages) !== JSON.stringify(cloudPages);
-        const localIsNewer = !forceCloud && !cloudIsNewer && localDraft?.pages?.length && (localDraft.dirty === true || legacyUnsyncedDraft);
+        const localSavedAfterCloud = localDraft?.savedLocallyAt
+          > (new Date(tpl.updatedAt || 0).getTime() + 1000);
+        const localIsNewer = !forceCloud && !cloudIsNewer && localDraft?.pages?.length
+          && localDiffersFromCloud && (localDraft.dirty !== false || localSavedAfterCloud);
         if (localIsNewer) {
           name.value = localDraft.name || tpl.name;
           pages.value = localDraft.pages;
