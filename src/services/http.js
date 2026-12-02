@@ -37,7 +37,13 @@ http.interceptors.response.use(
     // GET back into a normal-looking Axios response. Existing pages can then
     // render their last known data without every view having to duplicate
     // fallback logic.
-    if (original?.method?.toLowerCase() === 'get' && isOfflineError(err) && original.offlineCache !== false) {
+    // A timeout while the browser is online must remain an error. Treating it
+    // as "offline" silently resurrects stale event snapshots (for example a
+    // guest deleted on another device still appearing in Cards), even though
+    // the UI reports that the device is online. Cached data is the correct
+    // fallback only after the browser has explicitly lost connectivity.
+    const browserIsOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (original?.method?.toLowerCase() === 'get' && browserIsOffline && isOfflineError(err) && original.offlineCache !== false) {
       const cached = await getApiCache(makeApiCacheKey(original));
       if (cached) {
         window.dispatchEvent(new CustomEvent('offline:cache-used'));
