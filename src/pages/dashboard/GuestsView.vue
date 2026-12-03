@@ -114,7 +114,6 @@
               <th class="text-left px-4 py-2">Seats</th>
               <th class="text-left px-4 py-2">Pledge</th>
               <th class="text-left px-4 py-2 hidden sm:table-cell">Phone</th>
-              <th class="text-left px-4 py-2 hidden md:table-cell">Tags</th>
               <th class="text-left px-4 py-2">RSVP</th>
               <th class="text-left px-4 py-2">Check-in</th>
               <th class="px-4 py-2 w-8"></th>
@@ -177,16 +176,6 @@
                     <span v-if="whatsAppDelivery(g)" class="inline-flex items-center gap-0.5 text-2xs font-black" :class="whatsAppDelivery(g).status === 'read' ? 'text-sky-600 dark:text-sky-400' : whatsAppDelivery(g).status === 'failed' ? 'text-state-danger' : 'text-surface-slate dark:text-surface-ash'" :title="whatsAppDelivery(g).label">{{ whatsAppDelivery(g).tick }} {{ whatsAppDelivery(g).label }}</span>
                   </div>
                 </template>
-              </td>
-              <td class="px-4 py-3 hidden md:table-cell">
-                <div class="flex flex-wrap gap-1 max-w-[180px]">
-                  <span v-for="t in tagsOf(g).slice(0, 2)" :key="t._id"
-                        class="text-2xs font-bold px-1.5 py-0.5 rounded truncate"
-                        :style="{ background: t.color || '#F0EAD6', color: '#1F1E1A' }">
-                    {{ t.name }}
-                  </span>
-                  <span v-if="tagsOf(g).length > 2" class="text-2xs text-surface-slate dark:text-surface-ash">+{{ tagsOf(g).length - 2 }}</span>
-                </div>
               </td>
               <td class="px-4 py-3">
                 <div class="flex items-center gap-1.5">
@@ -807,10 +796,6 @@ function dialGuest(g) {
   if (g.callStatus !== 'called') void setCalled(g, true);
 }
 function fullName(g) { return `${g?.firstName || ''} ${g?.lastName || ''}`.replace(/\s+/g, ' ').trim(); }
-function tagsOf(g) {
-  const ids = (g.tags || []).map((t) => (typeof t === 'string' ? t : t._id));
-  return availableTags.value.filter((t) => ids.includes(t._id));
-}
 function initialsOf(g) { return ((g.firstName?.[0] || '') + (g.lastName?.[0] || '')).toUpperCase() || '?'; }
 function gradientFor(g) {
   const key = `${g.firstName || '?'}${g.lastName || ''}`;
