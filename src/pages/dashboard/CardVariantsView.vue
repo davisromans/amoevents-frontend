@@ -374,6 +374,7 @@ import { listVariants, updateVariant, variantImageUrlById, repairCards, resetVar
 import { listGuests } from '@/services/guests.service';
 import { fetchPreviewUrl, cardCoverage, downloadGuestCardPng, downloadPdf as downloadPdfApi } from '@/services/cardVariants.service';
 import { getEvent, updateEvent } from '@/services/events.service';
+import { seatTypeLabel } from '@/utils/seatType';
 import { apiErrorMessage } from '@/services/http';
 import { useToast } from '@/composables/useToast';
 import { askConfirm } from '@/composables/useConfirm';
@@ -685,9 +686,7 @@ const previewShortCode = computed(() => {
   return eventBranding._eventCode ? `${eventBranding._eventCode}-${pubCode}` : pubCode;
 });
 const previewSeatType = computed(() => {
-  const t = qrEditor.guest?.type || 'single';
-  return t === 'family' ? `FAMILY (${qrEditor.guest?.familySize || 1})`
-    : t === 'double' ? 'DOUBLE' : 'SINGLE';
+  return seatTypeLabel(qrEditor.guest).toUpperCase();
 });
 // Reads per-band typography from eventBranding, top band from guestCode*,
 // bottom band from seatType* falling back to guestCode* so an event that

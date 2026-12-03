@@ -691,7 +691,7 @@ const PLACEHOLDERS = [
   { token: '{{venue_address}}', label: 'Venue address' },
   { token: '{{member_id}}', label: 'Member ID' },
   { token: '{{code}}', label: 'Short code' },
-  { token: '{{seat_type}}', label: 'Seat type (Single/Double/Triple/Double xN)' },
+  { token: '{{seat_type}}', label: 'Seat type (Single/Double/Triple/Family N)' },
   { token: '{{gallery_url}}', label: 'Gallery share link' },
   { token: '{{card_url}}', label: 'Personalised guest card link' },
   { token: '{{countdown_days}}', label: 'Days until event' },
@@ -865,7 +865,7 @@ const GUEST_VARYING_TOKENS = new Set([
 // for any one guest (that's inherently unknowable before send-time).
 const TOKEN_LENGTH_ESTIMATE = {
   first_name: 6, last_name: 8, guest_name: 15, full_name: 15,
-  short_code: 7, member_id: 11, seat_type: 20, // 'Double x10 + Single' worst case
+  short_code: 7, member_id: 11, seat_type: 20, // 'Family 500' fits this estimate
   pledge_amount: 9, pledge_received: 9, pledge_outstanding: 9,
     gallery_url: 78, // https://events.amoview.com/gallery/<signed JWT>
   card_url: 96,

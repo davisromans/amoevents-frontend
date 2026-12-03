@@ -14,7 +14,7 @@ export const BINDING_FIELDS = [
   { key: 'guest.tableNumber', label: 'Table number', sample: '12' },
   { key: 'guest.type', label: 'Guest type', sample: 'family' },
   { key: 'guest.familySize', label: 'Invitation count', sample: '4' },
-  { key: 'guest.seatType', label: 'Invitation type', sample: 'Double x2' },
+  { key: 'guest.seatType', label: 'Invitation type', sample: 'Family 25' },
   { key: 'guest.pubCode', label: 'Guest short code', sample: 'A7K' },
   { key: 'event.name', label: 'Event name', sample: 'Amara & Kitos Wedding' },
   { key: 'event.familyName', label: 'Family name', sample: 'Mwaisemba family' },
